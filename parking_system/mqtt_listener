@@ -1,0 +1,71 @@
+import paho.mqtt.client as mqtt
+from ai_license_plate import capture_and_analyze
+import time
+
+# ===== CẤU HÌNH MQTT =====
+MQTT_BROKER = "192.168.0.3"  # Hoặc HiveMQ host
+MQTT_PORT = 1883
+MQTT_USER = None  # Nếu dùng HiveMQ: "parking_esp"
+MQTT_PASS = None  # Nếu dùng HiveMQ: "Parking@2025"
+
+# Topics
+TOPIC_EVENTS = "parking/event"
+TOPIC_RFID = "parking/rfid"
+TOPIC_IMAGE = "parking/image"
+
+def on_connect(client, userdata, flags, rc):
+    if rc == 0:
+        print("✅ Kết nối MQTT thành công!")
+        client.subscribe(TOPIC_EVENTS)
+        client.subscribe(TOPIC_IMAGE)
+        print(f"📡 Đang lắng nghe: {TOPIC_EVENTS}, {TOPIC_IMAGE}")
+    else:
+        print(f"❌ Kết nối thất bại: {rc}")
+
+def on_message(client, userdata, msg):
+    topic = msg.topic
+    payload = msg.payload.decode('utf-8')
+    
+    print(f"\n📩 [{topic}] {payload}")
+    
+    if topic == TOPIC_IMAGE:
+        # ESP8266 đã trigger camera, giờ lấy ảnh và phân tích
+        if payload == "ENTER":
+            print("🚗 Xe vào cổng, đang phân tích...")
+            plate = capture_and_analyze("ENTER")
+            if plate:
+                # Gửi kết quả lại MQTT
+                client.publish("parking/plate_detected", f"ENTER:{plate}")
+        
+        elif payload == "EXIT":
+            print("🚗 Xe ra cổng, đang phân tích...")
+            plate = capture_and_analyze("EXIT")
+            if plate:
+                client.publish("parking/plate_detected", f"EXIT:{plate}")
+    
+    elif topic == TOPIC_EVENTS:
+        print(f"📌 Sự kiện: {payload}")
+
+def main():
+    print("\n=== MQTT LISTENER - AUTO MODE ===")
+    print(f"Broker: {MQTT_BROKER}:{MQTT_PORT}\n")
+    
+    client = mqtt.Client("ParkingAI_Laptop")
+    
+    if MQTT_USER and MQTT_PASS:
+        client.username_pw_set(MQTT_USER, MQTT_PASS)
+    
+    client.on_connect = on_connect
+    client.on_message = on_message
+    
+    try:
+        client.connect(MQTT_BROKER, MQTT_PORT, 60)
+        client.loop_forever()
+    except KeyboardInterrupt:
+        print("\n👋 Dừng chương trình")
+        client.disconnect()
+    except Exception as e:
+        print(f"❌ Lỗi: {e}")
+
+if __name__ == "__main__":
+    main()
